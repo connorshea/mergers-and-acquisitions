@@ -20,6 +20,12 @@
 # it — so a job with `mem: 2Gi` would run out of heap at ~512 MB. The jobs
 # that hold data in memory pass --max-old-space-size explicitly (about 3/4 of
 # `mem`, leaving room for buffers and the runtime).
+#
+# Every job sets `filelog: true`, so each run appends its stdout and stderr to
+# `<name>.out` and `<name>.err` in the tool's home directory. Jobs on a Build
+# Service image write no log files unless asked to, and the failed sync and
+# llm-review runs in December left nothing to read. The files live on NFS, so
+# `filelog` needs `mount: all` even for jobs that otherwise don't need it.
 
 # Refresh the property table, then rebuild `class_ancestors` for the mirror's
 # classes. Weekly, between the dump import (Wednesdays 06:00, usually done in
@@ -34,6 +40,8 @@
   image: tool-mna/tool-mna:latest
   schedule: "0 9 * * 3" # Wednesdays 09:00 UTC
   emails: onfailure
+  filelog: true
+  mount: all
 
 # Label the value QIDs the weekly dump import brought in. It runs after the
 # import (Wednesdays 06:00, usually done in 30-40 min, 3 h timeout), beside the
@@ -44,6 +52,8 @@
   image: tool-mna/tool-mna:latest
   schedule: "0 10 * * 3" # Wednesdays 10:00 UTC
   emails: onfailure
+  filelog: true
+  mount: all
   # The 512Mi default (a ~270 MB heap) ran out at 3.6M items: the 2.77M
   # referenced QIDs plus the 1.89M left to look up on QLever, and its copy.
   mem: 1Gi
@@ -68,6 +78,8 @@
   image: tool-mna/tool-mna:latest
   schedule: "15 9 * * 3" # Wednesdays 09:15 UTC
   emails: onfailure
+  filelog: true
+  mount: all
   # Holds the list of place values; ancestors are written a QLever chunk at a
   # time (server/place-ancestors.ts), so they never pile up.
   mem: 1Gi
@@ -77,6 +89,8 @@
   image: tool-mna/tool-mna:latest
   schedule: "45 2 * * *" # nightly 02:45 UTC
   emails: onfailure
+  filelog: true
+  mount: all
 
 # Rebuild the item mirror from the weekly Wikidata JSON dump, split across
 # six jobs that each read a sixth of the file (`--shard i/6`, see the
@@ -106,6 +120,7 @@
   retry: 1
   timeout: 10800 # 3 h
   emails: onfailure
+  filelog: true
 
 - name: import-dump-2
   command: node --max-old-space-size=384 jobs/import-dump.ts --worker import-dump-2
@@ -117,6 +132,7 @@
   retry: 1
   timeout: 10800 # 3 h
   emails: onfailure
+  filelog: true
 
 - name: import-dump-3
   command: node --max-old-space-size=384 jobs/import-dump.ts --worker import-dump-3
@@ -128,6 +144,7 @@
   retry: 1
   timeout: 10800 # 3 h
   emails: onfailure
+  filelog: true
 
 - name: import-dump-4
   command: node --max-old-space-size=384 jobs/import-dump.ts --worker import-dump-4
@@ -139,6 +156,7 @@
   retry: 1
   timeout: 10800 # 3 h
   emails: onfailure
+  filelog: true
 
 - name: import-dump-5
   command: node --max-old-space-size=384 jobs/import-dump.ts --worker import-dump-5
@@ -150,6 +168,7 @@
   retry: 1
   timeout: 10800 # 3 h
   emails: onfailure
+  filelog: true
 
 - name: import-dump-6
   command: node --max-old-space-size=384 jobs/import-dump.ts --worker import-dump-6
@@ -161,6 +180,7 @@
   retry: 1
   timeout: 10800 # 3 h
   emails: onfailure
+  filelog: true
 
 # Settle open candidates whose items were merged or deleted on Wikidata since
 # the last dump, from the wikidatawiki replica (same TOOL_REPLICA_* credentials).
@@ -172,6 +192,8 @@
   schedule: "30 2 * * *" # nightly 02:30 UTC
   mem: 1Gi
   emails: onfailure
+  filelog: true
+  mount: all
 
 # Weekly, because its input is: the mirror only changes with the Wednesday
 # dump import, so a nightly run rescored an almost unchanged mirror six days
@@ -189,6 +211,8 @@
   mem: 2Gi
   cpu: 1
   emails: onfailure
+  filelog: true
+  mount: all
 
 # Resolve the pages behind same-wiki sitelink clashes on open candidates
 # against the Wiki Replicas (<wiki>.analytics.db.svc.wikimedia.cloud, with the
@@ -201,6 +225,8 @@
   schedule: "0 12 * * *" # daily 12:00 UTC
   mem: 1Gi
   emails: onfailure
+  filelog: true
+  mount: all
 
 # Record who created each open candidate's items, and when, from the
 # wikidatawiki replica (same TOOL_REPLICA_* credentials). At a time after the
@@ -212,6 +238,8 @@
   schedule: "30 12 * * *" # daily 12:30 UTC
   mem: 1Gi
   emails: onfailure
+  filelog: true
+  mount: all
 
 # The monthly Claude review (#292, server/llm-review-job.ts). Never edits
 # Wikidata. None of these jobs waits on the API: each submits or collects and
@@ -233,6 +261,8 @@
   schedule: "0 6 1 * *" # 1st of the month, 06:00 UTC
   mem: 1Gi
   emails: onfailure
+  filelog: true
+  mount: all
 
 - name: llm-review-confirm
   command: node --max-old-space-size=768 jobs/llm-review.ts confirm
@@ -240,9 +270,13 @@
   schedule: "0 7 2 * *" # 2nd of the month, 07:00 UTC
   mem: 1Gi
   emails: onfailure
+  filelog: true
+  mount: all
 
 - name: llm-review-collect
   command: node jobs/llm-review.ts collect
   image: tool-mna/tool-mna:latest
   schedule: "30 * 1-3 * *" # hourly at :30 on the 1st to 3rd
   emails: onfailure
+  filelog: true
+  mount: all

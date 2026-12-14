@@ -26,7 +26,6 @@ import {
   type CandidateListResponse,
   type CandidateSort,
   type CandidateStatus,
-  type CandidateDismissResponse,
   type CandidateSummary,
 } from "../lib/api-types.ts";
 
@@ -288,11 +287,10 @@ export default function CandidatesList() {
 
   // Dismiss straight from the list; the row hides itself on success.
   async function dismissCandidate(id: number): Promise<void> {
-    const res = await fetch("/api/candidates/:id/dismiss", {
+    await fetch("/api/candidates/:id/dismiss", {
       method: "POST",
       params: { id: String(id) },
     });
-    void (res as CandidateDismissResponse);
     // Read through refs: another dismissal may have landed since this click.
     const dismissed = new Set(dismissedRef.current).add(id);
     dismissedRef.current = dismissed;

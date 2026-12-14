@@ -498,6 +498,8 @@ describe.skipIf(!DB_TEST)("the monthly Claude review job", () => {
     expect((await rowsFor("first_pass")).map((r) => r.attempts)).toEqual([3, 3, 1, 3]);
   });
 
+  // Seeding 501 candidates is ~2,500 sequential DB round trips: about 3.5s
+  // under a full coverage run locally, and past the 5s default on CI runners.
   it("writes back a batch bigger than one write, each result to its own row", async () => {
     for (let i = 0; i < 501; i++) await candidate(`Q${2 * i + 2}`, `Q${2 * i + 1}`);
     // Every third pair "same", with its index as the probability's last digits.
@@ -517,7 +519,7 @@ describe.skipIf(!DB_TEST)("the monthly Claude review job", () => {
       expect(r.verdict).toBe(n % 3 === 0 ? "same" : "different");
       expect(r.probability).toBeCloseTo(n % 3 === 0 ? 0.5 + n / 1e6 : 0.2, 9);
     }
-  });
+  }, 20_000);
 
   it("adds a retry's cost to this month's earlier attempts, not last month's", async () => {
     await candidate("Q2", "Q1");

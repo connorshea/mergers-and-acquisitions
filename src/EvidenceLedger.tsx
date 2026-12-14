@@ -216,7 +216,7 @@ function Signal({
  */
 function flashRow(row: HTMLElement) {
   row.classList.remove("is-flashing");
-  void row.offsetWidth; // force a reflow so the animation starts over
+  row.getBoundingClientRect(); // force a reflow so the animation starts over
   row.classList.add("is-flashing");
   row.addEventListener("animationend", () => row.classList.remove("is-flashing"), { once: true });
 }

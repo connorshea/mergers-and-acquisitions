@@ -1876,7 +1876,7 @@ const DISTANT_PLACES_M = 5_000;
 /** Two point places this far apart (but under DISTANT_PLACES_M) are probably two. */
 const SEPARATE_PLACES_M = 1_000;
 
-/** Whether an item is a point place: a museum, station or stadium (POINT_PLACE_CLASSES). */
+/** Whether an item is a point place: a museum, station, school or the like (POINT_PLACE_CLASSES). */
 const isPointPlace = (item: Item): boolean =>
   (item.statements.P31 ?? []).some((v) => v.type === "item" && POINT_PLACE_CLASSES.has(v.value));
 

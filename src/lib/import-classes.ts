@@ -198,6 +198,10 @@ export const IMPORT_CLASS_GROUPS: readonly ImportClassGroup[] = [
     ],
   },
   {
+    name: "WikiProject Aviation",
+    classes: [{ qid: "Q1248784", label: "airport", pointPlace: true }],
+  },
+  {
     name: "WikiProject Board Games",
     classes: [
       { qid: "Q131436", label: "board game" },
@@ -230,6 +234,14 @@ export const IMPORT_CLASS_GROUPS: readonly ImportClassGroup[] = [
     ],
   },
   {
+    name: "WikiProject Education",
+    classes: [
+      { qid: "Q3914", label: "school", pointPlace: true },
+      { qid: "Q9826", label: "high school", pointPlace: true },
+      { qid: "Q3918", label: "university", pointPlace: true },
+    ],
+  },
+  {
     name: "WikiProject Fictional universes",
     // Wikidata's label is just "character"; spelled out so the type filter reads clearly.
     classes: [
@@ -241,6 +253,14 @@ export const IMPORT_CLASS_GROUPS: readonly ImportClassGroup[] = [
       { qid: "Q15711870", label: "animated character" },
       { qid: "Q3658341", label: "literary character" },
     ],
+  },
+  {
+    name: "WikiProject Libraries",
+    classes: [{ qid: "Q7075", label: "library", pointPlace: true }],
+  },
+  {
+    name: "WikiProject Medicine",
+    classes: [{ qid: "Q16917", label: "hospital", pointPlace: true }],
   },
   {
     name: "WikiProject Movies",
@@ -297,6 +317,10 @@ export const IMPORT_CLASS_GROUPS: readonly ImportClassGroup[] = [
     classes: [{ qid: "Q55488", label: "railway station", pointPlace: true }],
   },
   {
+    name: "WikiProject Religion",
+    classes: [{ qid: "Q16970", label: "church building", pointPlace: true }],
+  },
+  {
     name: "WikiProject Sports",
     classes: [{ qid: "Q483110", label: "stadium", pointPlace: true }],
   },
@@ -332,7 +356,8 @@ export const SELECTIVE_IMPORT_CLASSES: readonly SelectiveImportClass[] =
 
 /**
  * The point-place classes (ImportClass.pointPlace): museums, stations,
- * stadiums. Not rivers, mountains or regions, whose one coordinate can be any
+ * stadiums, airports, schools, universities, libraries, hospitals and church
+ * buildings. Not rivers, mountains or regions, whose one coordinate can be any
  * of several far-apart points (a river's source or mouth).
  */
 export const POINT_PLACE_CLASSES: ReadonlySet<string> = new Set(

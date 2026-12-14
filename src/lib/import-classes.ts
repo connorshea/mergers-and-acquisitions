@@ -65,6 +65,8 @@ const VIDEO_GAME_CLASSES: readonly ImportClass[] = [
  * occupations, listed below. Painters and other visual artists (not yet
  * counted): the "painter" occupation plus the art databases' artist ids, ULAN
  * and RKDartists, which museum and archive imports each created items from.
+ * Politicians (not yet counted): the "politician" occupation, where national
+ * parliament imports made a second item for many people already present.
  *
  * Each person is ~8-12 KB in the mirror; the limits are the Trove volume and
  * the buffer pool. Still left out: the bare "writer" occupation (~450k
@@ -100,6 +102,7 @@ const PEOPLE: SelectiveImport = {
     "Q49757", // poet
     "Q36834", // composer
     "Q1028181", // painter
+    "Q82955", // politician
     // Athletes: the 40 largest occupations under "athlete" (Q2066131), each
     // ≥5k people (QLever, October 2026). Only exact QIDs match, so a smaller
     // sport's players (and Olympians, already in by their ids) stay as they were.

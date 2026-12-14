@@ -1,0 +1,1 @@
+DROP INDEX `idx_external_ids_qid` ON `external_ids`;

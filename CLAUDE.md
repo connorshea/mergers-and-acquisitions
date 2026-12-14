@@ -41,7 +41,8 @@ by WikiProject: video games (games, series, DLC, developers, publishers,
 characters, mods), anime & manga, board games / TTRPGs, books and literary
 works, comics, companies, fictional characters, film & TV, music (albums,
 singles, tracks, groups, labels), podcasts, and point places (museums, railway
-stations, stadiums — `pointPlace`, compared by coordinates). Humans (Q5) are
+stations, stadiums, airports, schools, universities, libraries, hospitals,
+church buildings — `pointPlace`, compared by coordinates). Humans (Q5) are
 imported **selectively** (`SelectiveImport`: linked from in-scope items, a
 listed occupation, or a listed database id). Matching is on the exact class
 QID — subclasses are not expanded — so widening scope means adding a class

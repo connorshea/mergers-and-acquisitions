@@ -1849,7 +1849,15 @@ export async function runDumpImport(opts: ImportOptions = {}): Promise<ImportSta
           db
             .update(itemSync)
             .set({ lastSyncedAt: stamp, lastDump: dump })
-            .where(inArray(itemSync.qid, slice)),
+            // A redo of a dump finds most rows already stamped with it: leave
+            // those untouched rather than dirty a page (and write redo log)
+            // per row only to move last_synced_at, which nothing reads.
+            .where(
+              and(
+                inArray(itemSync.qid, slice),
+                or(isNull(itemSync.lastDump), ne(itemSync.lastDump, dump)),
+              ),
+            ),
         (attempt, err) => {
           lockRetries++;
           log(

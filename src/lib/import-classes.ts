@@ -62,7 +62,11 @@ const VIDEO_GAME_CLASSES: readonly ImportClass[] = [
  * Film and TV people (~560k more): anyone with an IMDb id, the cast and crew
  * of the films and series the mirror holds. Composers (~130k more).
  * Athletes (~1.2M more beyond the Olympians): the 40 largest sports
- * occupations, listed below.
+ * occupations, listed below. Painters and other visual artists (not yet
+ * counted): the "painter" occupation plus the art databases' artist ids, ULAN
+ * and RKDartists, which museum and archive imports each created items from.
+ * Politicians (not yet counted): the "politician" occupation, where national
+ * parliament imports made a second item for many people already present.
  *
  * Each person is ~8-12 KB in the mirror; the limits are the Trove volume and
  * the buffer pool. Still left out: the bare "writer" occupation (~450k
@@ -97,6 +101,8 @@ const PEOPLE: SelectiveImport = {
     "Q4853732", // children's writer
     "Q49757", // poet
     "Q36834", // composer
+    "Q1028181", // painter
+    "Q82955", // politician
     // Athletes: the 40 largest occupations under "athlete" (Q2066131), each
     // ≥5k people (QLever, October 2026). Only exact QIDs match, so a smaller
     // sport's players (and Olympians, already in by their ids) stay as they were.
@@ -165,6 +171,8 @@ const PEOPLE: SelectiveImport = {
     "P1953", // Discogs artist ID
     "P1728", // AllMusic artist ID
     "P345", // IMDb ID
+    "P245", // Union List of Artist Names ID
+    "P650", // RKDartists ID
   ],
 };
 

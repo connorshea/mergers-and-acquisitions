@@ -33,8 +33,8 @@ instance on Trove (Cloud VPS's database-as-a-service).
   **MySQL dialect** (`drizzle-orm/mysql-core` + `mysql2`) — there is no dedicated
   `mariadb` dialect, and MariaDB is wire/SQL-compatible with MySQL. Prod runs
   MariaDB 12.2 on Trove.
-- **SPARQL:** all Wikidata queries go through the **QLever** mirror
-  (`https://qlever.dev/api/wikidata`), never WDQS — far faster, no query timeout.
+- **SPARQL:** all Wikidata queries go through WMF's QLever-backed query service
+  (`https://query-next.wikidata.org/sparql`), never Blazegraph WDQS — far faster.
 
 (Migrated off Void/Cloudflare Workers + D1/SQLite; see the `migrate/toolforge`
 branch history. MariaDB-specific notes — `utf8mb4_bin` collation, the custom JSON

@@ -8,6 +8,7 @@ import {
   fetchMirroredProps,
   fetchSubjectTypes,
   MAX_CONSECUTIVE_GIVE_UPS,
+  parseRetryAfter,
   parseSparqlResults,
   SparqlError,
   SparqlOutageError,
@@ -58,7 +59,7 @@ function requestedQids(init?: RequestInit): string[] {
   return [...query.matchAll(/wd:(Q\d+)/g)].map((m) => m[1]!);
 }
 
-const FAST = { baseDelayMs: 0, pauseMs: 0 };
+const FAST = { baseDelayMs: 0, pauseMs: 0, rateLimitFallbackMs: 0 };
 const qids = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `Q${from + i}`);
 
 describe("sparqlSelectWithRetry", () => {
@@ -91,6 +92,109 @@ describe("sparqlSelectWithRetry", () => {
     const err = await sparqlSelectWithRetry("nonsense", FAST).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SparqlError);
     expect((err as SparqlError).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("parseRetryAfter", () => {
+  it("reads a Retry-After header in seconds or as an HTTP date", () => {
+    expect(parseRetryAfter("120", "")).toBe(120_000);
+    const now = Date.parse("2026-12-15T00:00:00Z");
+    expect(parseRetryAfter("Tue, 15 Dec 2026 00:01:30 GMT", "", now)).toBe(90_000);
+  });
+
+  it("reads QLever's budget message from the body", () => {
+    const body = JSON.stringify({
+      exception:
+        "Queries from label-dumper-swarm have used up their budget of 600s of query time per 3600s; Please retry in 227s",
+    });
+    expect(parseRetryAfter(null, body)).toBe(227_000);
+  });
+
+  it("returns null when nothing says how long to wait", () => {
+    expect(parseRetryAfter(null, "<html><body>429 Too Many Requests</body></html>")).toBeNull();
+  });
+});
+
+describe("sparqlSelectWithRetry rate limits", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const budgetSpent = (secs: number) =>
+    new Response(JSON.stringify({ exception: `budget used up. Please retry in ${secs}s` }), {
+      status: 429,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  it("waits as long as the server asks, without using up a try", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(budgetSpent(227))
+      .mockResolvedValueOnce(new Response("", { status: 429, headers: { "Retry-After": "30" } }))
+      .mockImplementation(async (_url, init) => labelsBody(requestedQids(init)));
+    vi.stubGlobal("fetch", fetch);
+
+    const done = sparqlSelectWithRetry("SELECT * WHERE { VALUES ?v { wd:Q1 } }", {
+      ...FAST,
+      tries: 1,
+    });
+    await vi.advanceTimersByTimeAsync(228_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000); // 227 s asked + 2 s slack
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(32_000);
+    expect(await done).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("caps each wait, and gives up once the waits add up to maxRateLimitWaitMs", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => budgetSpent(5000));
+    vi.stubGlobal("fetch", fetch);
+
+    const done = sparqlSelectWithRetry("SELECT * WHERE {}", {
+      ...FAST,
+      maxRetryAfterMs: 60_000,
+      maxRateLimitWaitMs: 150_000,
+    }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(200_000);
+    const err = await done;
+    expect(err).toBeInstanceOf(SparqlError);
+    expect((err as SparqlError).status).toBe(429);
+    // Two 60 s waits fit in 150 s; a third would not.
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("treats QLever's query-timeout 429 as a failed try, not a rate limit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async () =>
+        new Response(JSON.stringify({ exception: "Operation timed out." }), { status: 429 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const err = await sparqlSelectWithRetry("SELECT * WHERE {}", { ...FAST, tries: 3 }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(SparqlError);
+    expect((err as SparqlError).timedOut).toBe(true);
+    expect((err as SparqlError).rateLimited).toBe(false);
+    expect((err as SparqlError).transient).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores a wait named by a non-rate-limit error", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async () => new Response("parse error near 'retry in 5s'", { status: 400 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const err = await sparqlSelectWithRetry("nonsense", FAST).catch((e: unknown) => e);
+    expect((err as SparqlError).retryAfterMs).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -171,6 +171,23 @@ describe("sparqlSelectWithRetry rate limits", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
+  it("treats QLever's query-timeout 429 as a failed try, not a rate limit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async () =>
+        new Response(JSON.stringify({ exception: "Operation timed out." }), { status: 429 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const err = await sparqlSelectWithRetry("SELECT * WHERE {}", { ...FAST, tries: 3 }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(SparqlError);
+    expect((err as SparqlError).timedOut).toBe(true);
+    expect((err as SparqlError).rateLimited).toBe(false);
+    expect((err as SparqlError).transient).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it("ignores a wait named by a non-rate-limit error", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(
       async () => new Response("parse error near 'retry in 5s'", { status: 400 }),

@@ -28,15 +28,22 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 export class SparqlError extends Error {
   readonly status: number | null;
   readonly retryAfterMs: number | null;
+  /**
+   * The query ran out of time. QLever answers its own query timeout with a
+   * 429 ("Operation timed out."): a query too heavy for the endpoint's time
+   * limit (60 s on query-next), not a spent budget, so waiting won't help.
+   */
+  readonly timedOut: boolean;
   constructor(
     message: string,
     status: number | null,
-    options?: ErrorOptions & { retryAfterMs?: number | null },
+    options?: ErrorOptions & { retryAfterMs?: number | null; timedOut?: boolean },
   ) {
     super(message, options);
     this.name = "SparqlError";
     this.status = status;
     this.retryAfterMs = options?.retryAfterMs ?? null;
+    this.timedOut = options?.timedOut ?? false;
   }
 
   /**
@@ -53,9 +60,12 @@ export class SparqlError extends Error {
   /**
    * The server is rate limiting us (a 429, or any response naming a wait):
    * the endpoint is up, we've just spent our budget, so waiting is the fix.
+   * A 429 for a query timeout isn't one: it's retried with the ordinary,
+   * bounded backoff, so a chunked lookup can give up on it (or split it).
    */
   get rateLimited(): boolean {
-    return this.status === 429 || this.retryAfterMs !== null;
+    if (this.retryAfterMs !== null) return true;
+    return this.status === 429 && !this.timedOut;
   }
 }
 
@@ -198,6 +208,12 @@ function resolveEndpoint(opts?: SparqlOptions): string {
   return fromEnv ?? DEFAULT_SPARQL_ENDPOINT;
 }
 
+/**
+ * QLever's 429 for a query that hit its time limit or was cancelled
+ * ("Operation timed out.", CancellationException in its Server.cpp).
+ */
+const QUERY_TIMEOUT_RE = /\btimed?\s?out\b|\bcancell?ed\b/i;
+
 /** Run a SPARQL SELECT and return its result bindings. Throws on a non-2xx. */
 export async function sparqlSelect(query: string, opts?: SparqlOptions): Promise<SparqlBinding[]> {
   let res: Response;
@@ -225,10 +241,11 @@ export async function sparqlSelect(query: string, opts?: SparqlOptions): Promise
       res.status === 429 || res.status === 503
         ? parseRetryAfter(res.headers.get("Retry-After"), raw)
         : null;
+    const timedOut = res.status === 429 && retryAfterMs === null && QUERY_TIMEOUT_RE.test(raw);
     throw new SparqlError(
       `SPARQL request failed (${res.status}): ${raw.slice(0, 300)}`,
       res.status,
-      { retryAfterMs },
+      { retryAfterMs, timedOut },
     );
   }
   return parseSparqlResults(raw);

@@ -21,13 +21,21 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 /**
  * A failed SPARQL request. `status` is the HTTP status, or null when the
  * request never got a response (DNS, connection reset, timeout).
+ * `retryAfterMs` is how long the server asked us to wait before retrying
+ * (a Retry-After header, or QLever's "Please retry in 227s"), or null.
  */
 export class SparqlError extends Error {
   readonly status: number | null;
-  constructor(message: string, status: number | null, options?: ErrorOptions) {
+  readonly retryAfterMs: number | null;
+  constructor(
+    message: string,
+    status: number | null,
+    options?: ErrorOptions & { retryAfterMs?: number | null },
+  ) {
     super(message, options);
     this.name = "SparqlError";
     this.status = status;
+    this.retryAfterMs = options?.retryAfterMs ?? null;
   }
 
   /**
@@ -40,32 +48,109 @@ export class SparqlError extends Error {
   get transient(): boolean {
     return this.status === null || this.status === 429 || this.status >= 500;
   }
-}
 
-export interface RetryOptions {
-  /** Total attempts, including the first. */
-  tries?: number;
-  /** Delay before the first retry; doubles each retry. */
-  baseDelayMs?: number;
+  /**
+   * The server is rate limiting us (a 429, or any response naming a wait):
+   * the endpoint is up, we've just spent our budget, so waiting is the fix.
+   */
+  get rateLimited(): boolean {
+    return this.status === 429 || this.retryAfterMs !== null;
+  }
 }
 
 /**
- * sparqlSelect with bounded exponential backoff on transient failures (see
- * SparqlError.transient). Other errors propagate immediately. The defaults
- * (5 tries, 2s doubling) wait ~30s in total before giving up.
+ * How long a rate-limited response asks us to wait, in ms, or null when it
+ * doesn't say. Reads the Retry-After header (seconds or an HTTP date), then
+ * the body: QLever's budget message ends "Please retry in 227s".
+ */
+export function parseRetryAfter(
+  header: string | null,
+  body: string,
+  now: number = Date.now(),
+): number | null {
+  if (header) {
+    const trimmed = header.trim();
+    if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+    const at = Date.parse(trimmed);
+    if (!Number.isNaN(at)) return Math.max(0, at - now);
+  }
+  const m =
+    /retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?)\b/i.exec(
+      body,
+    );
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2]!.toLowerCase();
+  if (unit === "ms") return n;
+  if (unit.startsWith("m")) return n * 60_000;
+  return n * 1000;
+}
+
+export interface RetryOptions {
+  /** Total attempts at a failing (non-rate-limited) request, including the first. */
+  tries?: number;
+  /** Delay before the first retry; doubles each retry. */
+  baseDelayMs?: number;
+  /**
+   * Longest single wait a rate limit can impose. A requested wait above this
+   * is clamped to it (QLever's budget window is an hour).
+   */
+  maxRetryAfterMs?: number;
+  /**
+   * Wait used for a 429 that doesn't say how long to wait (a bare nginx 429,
+   * a per-minute request cap).
+   */
+  rateLimitFallbackMs?: number;
+  /**
+   * Total time one request may spend waiting out rate limits before it gives
+   * up and throws the last 429.
+   */
+  maxRateLimitWaitMs?: number;
+}
+
+/** Extra time on top of a requested wait, so we land after the window resets. */
+const RETRY_AFTER_SLACK_MS = 2000;
+
+/**
+ * sparqlSelect with retries. A rate-limited response (SparqlError.rateLimited)
+ * is waited out for as long as the server asks (capped at maxRetryAfterMs,
+ * default 1 h; 60 s when it doesn't say) and doesn't use up a try: the
+ * endpoint is up, our budget just ran out. Those waits stop once they add up
+ * to maxRateLimitWaitMs (default 2 h). Other transient failures (see
+ * SparqlError.transient) get bounded exponential backoff: 5 tries, 2s
+ * doubling, ~30s in total. Other errors propagate immediately.
  */
 export async function sparqlSelectWithRetry(
   query: string,
   opts?: SparqlOptions & RetryOptions,
 ): Promise<SparqlBinding[]> {
   const tries = opts?.tries ?? 5;
+  const maxRetryAfter = opts?.maxRetryAfterMs ?? 60 * 60_000;
+  const fallback = opts?.rateLimitFallbackMs ?? 60_000;
+  const maxRateLimitWait = opts?.maxRateLimitWaitMs ?? 2 * 60 * 60_000;
   let delay = opts?.baseDelayMs ?? 2000;
-  for (let attempt = 1; ; attempt++) {
+  let attempt = 0;
+  let rateLimitWaited = 0;
+  for (;;) {
     try {
       return await sparqlSelect(query, opts);
     } catch (err) {
-      const transient = err instanceof SparqlError && err.transient;
-      if (!transient || attempt >= tries) throw err;
+      if (!(err instanceof SparqlError && err.transient)) throw err;
+      if (err.rateLimited) {
+        const wait =
+          err.retryAfterMs === null
+            ? fallback
+            : Math.min(err.retryAfterMs + RETRY_AFTER_SLACK_MS, maxRetryAfter);
+        if (rateLimitWaited + wait > maxRateLimitWait) throw err;
+        rateLimitWaited += wait;
+        console.warn(
+          `SPARQL rate-limited, waiting ${Math.round(wait / 1000)}s` +
+            `${err.retryAfterMs === null ? "" : " as asked"}: ${err.message.slice(0, 200)}`,
+        );
+        await sleep(wait);
+        continue;
+      }
+      if (++attempt >= tries) throw err;
       console.warn(
         `SPARQL attempt ${attempt}/${tries} failed, retrying in ${delay}ms: ${err.message.slice(0, 120)}`,
       );
@@ -133,9 +218,16 @@ export async function sparqlSelect(query: string, opts?: SparqlOptions): Promise
     throw new SparqlError(`SPARQL request failed: ${reason}`, null, { cause: err });
   }
   if (!res.ok) {
+    // Only a rate limit or an outage names a wait; a bad query's error text
+    // could quote anything.
+    const retryAfterMs =
+      res.status === 429 || res.status === 503
+        ? parseRetryAfter(res.headers.get("Retry-After"), raw)
+        : null;
     throw new SparqlError(
       `SPARQL request failed (${res.status}): ${raw.slice(0, 300)}`,
       res.status,
+      { retryAfterMs },
     );
   }
   return parseSparqlResults(raw);
@@ -325,8 +417,12 @@ export const MAX_CONSECUTIVE_GIVE_UPS = 3;
  * (sparqlSelectWithRetry: five tries over ~30 s of backoff, ~70 s in all when
  * connections time out), so several in a row means the endpoint is down, not
  * that one query is heavy; carrying on would spend hours failing every chunk
- * (~4 h for the weekly place sync's ~190 chunks). Rows written before it stay;
+ * (~7 h for the weekly place sync's ~360 chunks). Rows written before it stay;
  * the job exits 1 and the next run retries.
+ *
+ * A rate limit doesn't count: sparqlSelectWithRetry waits out a 429 for as
+ * long as the server asks, so a chunk is only given up on over a rate limit
+ * after hours of waiting (maxRateLimitWaitMs), which does look like an outage.
  */
 export class SparqlOutageError extends Error {
   constructor(name: string, last: SparqlError) {

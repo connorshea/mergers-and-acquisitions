@@ -109,16 +109,24 @@ match for SQLite's binary default; candidate search still folds case because it
 lowercases both sides explicitly. Local dev DB is Homebrew MariaDB
 (`mergers`/`mergers`, `utf8mb4` / `utf8mb4_bin`); see `.env.example`.
 
-## SPARQL: always use QLever, never WDQS
+## SPARQL: always use QLever, never Blazegraph WDQS
 
-All SPARQL against Wikidata goes through the **QLever** mirror
-(`https://qlever.dev/api/wikidata`) — it is dramatically faster than the
-Wikidata Query Service and has no query timeout. Override with the
-`WIKIDATA_SPARQL_ENDPOINT` env var; WDQS (`https://query.wikidata.org/sparql`)
-is only a manual fallback, never the default. QLever requires explicit `PREFIX`
-declarations on every query (wd/wdt/p/ps/wikibase/rdfs/schema/skos) and does not
-support Blazegraph extensions (`wikibase:label` service, named subqueries). Send
-a descriptive User-Agent, pace requests (~1s apart), and back off on 429.
+All SPARQL against Wikidata goes through **WMF's QLever-backed query service**,
+`https://query-next.wikidata.org/sparql` (WDQS v2, public since 23 Nov 2026).
+It is dramatically faster than the Blazegraph Wikidata Query Service, which is
+due to be switched off around 30 June 2027. Like WDQS v1 it holds the **main
+graph only** (scholarly articles live on `query-scholarly-next`), which is fine
+since they're out of scope. Override with the `WIKIDATA_SPARQL_ENDPOINT` env
+var; the public QLever mirror (`https://qlever.dev/api/wikidata`, no timeout,
+but a 600s-per-hour query-time budget per client) is the fallback. Blazegraph
+WDQS (`https://query.wikidata.org/sparql`) is never the default. Limits on
+query-next: a 60s backend timeout and roughly 4 queries/s, 240/min per IP or
+User-Agent, so keep each chunk well under a minute. Declare every `PREFIX` on
+each query (wd/wdt/p/ps/wikibase/rdfs/schema/skos) and don't rely on Blazegraph
+extensions (named subqueries, MWAPI; query-next proxies the `wikibase:label`
+service, qlever.dev doesn't), so the queries run on either QLever. Send a
+descriptive User-Agent, pace requests (~1s apart), and on 429 wait as long as
+the server asks (`sparqlSelectWithRetry` does).
 
 ## Running tooling inside the Claude Code sandbox
 

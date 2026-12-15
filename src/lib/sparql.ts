@@ -1,6 +1,7 @@
-// Minimal SPARQL client for Wikidata, talking to the QLever mirror by default
-// (see CLAUDE.md: QLever, never WDQS). DOM-free and dependency-free — uses only
-// global `fetch`, so it runs in Cloudflare Workers, crons/queues, and Node.
+// Minimal SPARQL client for Wikidata, talking to WMF's QLever-backed query
+// service (query-next.wikidata.org) by default (see CLAUDE.md: QLever, never
+// Blazegraph WDQS). DOM-free and dependency-free — uses only global `fetch`,
+// so it runs in Cloudflare Workers, crons/queues, and Node.
 //
 // QLever, unlike WDQS, requires every prefix to be declared on each query and
 // does not support Blazegraph extensions (the label service, named subqueries).
@@ -14,7 +15,7 @@ import {
 } from "./subject-types.ts";
 import { COUNTRY_CLASSES } from "./places.ts";
 
-export const DEFAULT_SPARQL_ENDPOINT = "https://qlever.dev/api/wikidata";
+export const DEFAULT_SPARQL_ENDPOINT = "https://query-next.wikidata.org/sparql";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 

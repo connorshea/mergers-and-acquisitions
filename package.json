@@ -44,13 +44,13 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "5.1.2",
     "concurrently": "^10.1.0",
     "drizzle-kit": "^0.31.11",
-    "knip": "^6.55.0",
+    "knip": "^6.56.2",
     "typescript": "^7.0.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"
